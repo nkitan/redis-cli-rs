@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build for ${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux AMD64
+          - os: ubuntu-latest
+            rust_target: x86_64-unknown-linux-gnu
+            target_file_name: redis-cli
+            archive_format: tar.gz
+            cross_compilation: false
+
+          # Windows AMD64
+          - os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            target_file_name: redis-cli.exe
+            archive_format: zip
+            cross_compilation: false
+
+          # macOS AMD64
+          - os: macos-latest
+            rust_target: x86_64-apple-darwin
+            target_file_name: redis-cli
+            archive_format: tar.gz
+            cross_compilation: false
+
+          # Android ARM64 (cross-compile from Linux)
+          - os: ubuntu-latest
+            rust_target: aarch64-linux-android
+            target_file_name: redis-cli
+            archive_format: tar.gz
+            cross_compilation: true
+
+          # Windows ARM64 (cross-compile from Linux, might require specific setup)
+          # Note: Cross-compiling for Windows ARM64 from Linux is complex.
+          # A more robust solution might involve a Windows ARM64 runner or pre-built toolchains.
+          # This setup assumes `cross` can handle it, which might not be direct for MSVC targets.
+          - os: ubuntu-latest
+            rust_target: aarch64-pc-windows-msvc
+            target_file_name: redis-cli.exe
+            archive_format: zip
+            cross_compilation: true
+
+          # macOS ARM64 (native build on macOS runner)
+          - os: macos-latest
+            rust_target: aarch64-apple-darwin
+            target_file_name: redis-cli
+            archive_format: tar.gz
+            cross_compilation: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          target: ${{ matrix.rust_target }}
+
+      - name: Install `cross` for cross-compilation
+        if: ${{ matrix.cross_compilation == true }}
+        run: cargo install cross --git https://github.com/cross-rs/cross
+
+      - name: Build
+        run: |
+          if [ "${{ matrix.cross_compilation }}" == "true" ]; then
+            cross build --release --target ${{ matrix.rust_target }}
+          else
+            cargo build --release --target ${{ matrix.rust_target }}
+          fi
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          mkdir staging
+          cp target/${{ matrix.rust_target }}/release/${{ matrix.target_file_name }} staging/
+
+          # Determine the archive name
+          BINARY_NAME="redis-cli-${{ matrix.rust_target }}"
+          ARCHIVE_FILE="${BINARY_NAME}.${{ matrix.archive_format }}"
+
+          if [ "${{ matrix.archive_format }}" == "zip" ]; then
+            zip -r "${ARCHIVE_FILE}" staging/*
+          else
+            tar -czvf "${ARCHIVE_FILE}" -C staging/ .
+          fi
+          echo "ARCHIVE_FILE=${ARCHIVE_FILE}" >> $GITHUB_ENV
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v1
+        with:
+          files: ${{ env.ARCHIVE_FILE }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
