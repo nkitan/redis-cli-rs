@@ -117,3 +117,7 @@ To prevent the prompt (`>>`) from printing before the result arrives, a `tokio::
   * `tokio-util`: Utilities for cancellation tokens.
 
 <!-- end list -->
+
+## License
+
+MIT — see [LICENSE](LICENSE).
